@@ -113,15 +113,10 @@ public struct GoogleClient: Sendable {
                         throw GoogleClientError.network(message: "non-HTTP response")
                     }
                     guard (200..<300).contains(http.statusCode) else {
-                        var body = ""
-                        for try await byte in bytes {
-                            body.append(Character(UnicodeScalar(byte)))
-                            if body.count > 1500 { break }
-                        }
-                        let trimmed = body.trimmingCharacters(in: .whitespacesAndNewlines)
+                        let body = try await HTTPErrorBody.read(bytes)
                         throw GoogleClientError.http(
                             status: http.statusCode,
-                            body: trimmed.isEmpty ? nil : trimmed
+                            body: body
                         )
                     }
 

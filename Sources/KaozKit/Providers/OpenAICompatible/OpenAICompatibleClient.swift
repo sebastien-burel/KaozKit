@@ -291,15 +291,10 @@ public struct OpenAICompatibleClient: Sendable {
                         // Read the body so the user sees what the provider
                         // actually complained about (DeepSeek/OpenAI/Mistral
                         // all return JSON error bodies with details).
-                        var body = ""
-                        for try await byte in bytes {
-                            body.append(Character(UnicodeScalar(byte)))
-                            if body.count > 1500 { break }
-                        }
-                        let trimmed = body.trimmingCharacters(in: .whitespacesAndNewlines)
+                        let body = try await HTTPErrorBody.read(bytes)
                         throw OpenAICompatibleError.http(
                             status: http.statusCode,
-                            body: trimmed.isEmpty ? nil : trimmed
+                            body: body
                         )
                     }
 
