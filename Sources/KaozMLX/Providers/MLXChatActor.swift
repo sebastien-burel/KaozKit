@@ -76,6 +76,9 @@ public actor MLXChatActor {
     /// again every round on those models.
     private var snapshot: Snapshot?
 
+    /// The caches of the other conversations, when `MLXServing` keeps some.
+    private var parked = ParkedCaches()
+
     /// The turn that owns the cache, if any: done once its generation has
     /// stopped writing. Every turn waits for the one before it, so two turns
     /// never trim and fill the same cache at once — the duplicate title
@@ -146,6 +149,7 @@ public actor MLXChatActor {
                 // Cancel any pending unload — fresh activity.
                 idleUnloadTask?.cancel()
                 idleUnloadTask = nil
+                MLXServing.lastUsed = modelID
 
                 // The decoding loop, which outlives the stream: it only sees
                 // a cancellation between two tokens, and writes each one into
@@ -229,6 +233,7 @@ public actor MLXChatActor {
                     let promptTokens = lmInput.text.tokens.asArray(Int.self)
                     let carriesMedia = lmInput.image != nil || lmInput.video != nil
                         || messages.contains { !$0.imageURLs.isEmpty }
+                    switchConversation(to: promptTokens)
                     let reusable = carriesMedia
                         ? 0
                         : Self.commonPrefixLength(self.cachedTokens, promptTokens)
@@ -474,6 +479,19 @@ public actor MLXChatActor {
 
     // MARK: - Prompt cache
 
+    /// Brings back the cache `prompt` goes on from, and puts the last turn's
+    /// aside when it is another conversation's.
+    private func switchConversation(to prompt: [Int]) {
+        let serving = MLXServing.current
+        guard serving.conversations > 1 else { return parked.removeAll() }
+        let last = cache.map { ParkedCaches.Entry(cache: $0, tokens: cachedTokens, snapshot: snapshot) }
+        parked.park(last, serving: serving)
+        let resumed = parked.resume(for: prompt)
+        cache = resumed?.cache
+        cachedTokens = resumed?.tokens ?? []
+        snapshot = resumed?.snapshot
+    }
+
     /// Carries a KV cache across the container's isolation boundary. The
     /// cache is a graph of classes and is not `Sendable`; this actor is its
     /// only owner and runs one turn at a time, so the hand-off is safe in
@@ -657,6 +675,7 @@ public actor MLXChatActor {
         cache = nil
         cachedTokens = []
         snapshot = nil
+        parked.removeAll()
     }
 
     /// Unloads every loaded chat container — the manual "décharger"
@@ -758,6 +777,8 @@ public actor MLXChatActor {
 
     private func unloadIfStill(scheduledAt: Date) {
         guard lastUsedAt == scheduledAt else { return }
+        // Asked again later: another model may have taken over by then.
+        if MLXServing.current.keepsLoaded, MLXServing.lastUsed == modelID { return scheduleIdleUnload() }
         unload()
     }
 

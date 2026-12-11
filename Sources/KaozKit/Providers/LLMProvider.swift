@@ -76,6 +76,9 @@ public enum StreamEvent: Sendable, Hashable {
     /// a reasoning that is not kept. Carries nothing; it only tells a model
     /// at work from a silent one. At most one a second.
     case activity
+    /// A server answers others first: the question's place in its line, 1
+    /// being the next; 0 once its turn has come. Any other event means so too.
+    case queued(position: Int)
     /// What an answer rests on, as a TyKaoz server names it: the wiki pages
     /// it read there, and the document each was written from. The pages
     /// stay on the server; the client can only show their names.
