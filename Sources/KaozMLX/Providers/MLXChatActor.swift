@@ -68,6 +68,8 @@ public actor MLXChatActor {
     /// agreed prefix rather than assuming the two lengths match.
     private var cache: [KVCache]?
     private var cachedTokens: [Int] = []
+    /// Whose questions built `cache`: see `chat(…cacheOwner:)`.
+    private var cacheOwner: String?
 
     /// Copies of the leaves that cannot be cut back — the recurrent state of
     /// Qwen 3.5's linear layers, the ring of a sliding window — taken a few
@@ -125,11 +127,15 @@ public actor MLXChatActor {
     /// we synthesise one so our agent loop can route results back).
     /// `reasoningBudget` replaces `MLXChatActor.reasoningBudget` for this
     /// round only: a retry that should act rather than think again.
+    /// `cacheOwner` names whose question it is — a server's member: a
+    /// round only starts from a cache built for the same owner, so that how
+    /// fast it answers tells nothing of what another one asked.
     public func chat(
         messages: [ChatMessage],
         tools: [KaozKit.ToolSpec],
         reasoningEffort: ReasoningEffort = .auto,
-        reasoningBudget: Int? = nil
+        reasoningBudget: Int? = nil,
+        cacheOwner: String? = nil
     ) -> AsyncThrowingStream<StreamEvent, Error> {
         AsyncThrowingStream { continuation in
             let task = Task {
@@ -233,7 +239,7 @@ public actor MLXChatActor {
                     let promptTokens = lmInput.text.tokens.asArray(Int.self)
                     let carriesMedia = lmInput.image != nil || lmInput.video != nil
                         || messages.contains { !$0.imageURLs.isEmpty }
-                    switchConversation(to: promptTokens)
+                    switchConversation(to: promptTokens, owner: cacheOwner)
                     let reusable = carriesMedia
                         ? 0
                         : Self.commonPrefixLength(self.cachedTokens, promptTokens)
@@ -480,16 +486,28 @@ public actor MLXChatActor {
     // MARK: - Prompt cache
 
     /// Brings back the cache `prompt` goes on from, and puts the last turn's
-    /// aside when it is another conversation's.
-    private func switchConversation(to prompt: [Int]) {
+    /// aside when it is another conversation's. Only `owner`'s own count.
+    private func switchConversation(to prompt: [Int], owner: String?) {
         let serving = MLXServing.current
-        guard serving.conversations > 1 else { return parked.removeAll() }
-        let last = cache.map { ParkedCaches.Entry(cache: $0, tokens: cachedTokens, snapshot: snapshot) }
+        guard serving.conversations > 1 else {
+            parked.removeAll()
+            if owner != cacheOwner {
+                cache = nil
+                cachedTokens = []
+                snapshot = nil
+                cacheOwner = owner
+            }
+            return
+        }
+        let last = cache.map {
+            ParkedCaches.Entry(cache: $0, tokens: cachedTokens, snapshot: snapshot, owner: cacheOwner)
+        }
         parked.park(last, serving: serving)
-        let resumed = parked.resume(for: prompt)
+        let resumed = parked.resume(for: prompt, owner: owner)
         cache = resumed?.cache
         cachedTokens = resumed?.tokens ?? []
         snapshot = resumed?.snapshot
+        cacheOwner = owner
     }
 
     /// Carries a KV cache across the container's isolation boundary. The

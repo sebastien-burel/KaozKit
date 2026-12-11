@@ -43,6 +43,8 @@ struct ParkedCaches {
         let cache: [KVCache]
         let tokens: [Int]
         let snapshot: MLXChatActor.Snapshot?
+        /// Whose questions built it; nil for this Mac's own.
+        var owner: String? = nil
 
         var bytes: Int { cache.reduce(0) { $0 + $1.state.reduce(0) { $0 + $1.nbytes } } }
     }
@@ -65,9 +67,10 @@ struct ParkedCaches {
 
     /// What `prompt` may start from: the conversation it goes on with, taken
     /// out; or, when it only opens as another does — the same instructions,
-    /// the same memory — a copy of that one's, which stays.
-    mutating func resume(for prompt: [Int]) -> Entry? {
-        let common = entries.map { MLXChatActor.commonPrefixLength($0.tokens, prompt) }
+    /// the same memory — a copy of that one's, which stays. Only `owner`'s:
+    /// another's would answer sooner when guessed, and so give it away.
+    mutating func resume(for prompt: [Int], owner: String? = nil) -> Entry? {
+        let common = entries.map { $0.owner == owner ? MLXChatActor.commonPrefixLength($0.tokens, prompt) : 0 }
         guard let best = entries.indices.max(by: { common[$0] < common[$1] }), common[best] > 0 else { return nil }
         if common[best] * 2 >= entries[best].tokens.count { return entries.remove(at: best) }
         return Self.fork(entries[best])
@@ -80,7 +83,8 @@ struct ParkedCaches {
         // Only what is known to copy: the base class traps.
         guard entry.cache.allSatisfy({ $0 is KVCacheSimple || $0 is RotatingKVCache || $0 is ArraysCache })
         else { return nil }
-        return Entry(cache: entry.cache.map { $0.copy() }, tokens: entry.tokens, snapshot: entry.snapshot)
+        return Entry(cache: entry.cache.map { $0.copy() }, tokens: entry.tokens, snapshot: entry.snapshot,
+                     owner: entry.owner)
     }
 
     mutating func removeAll() { entries = [] }

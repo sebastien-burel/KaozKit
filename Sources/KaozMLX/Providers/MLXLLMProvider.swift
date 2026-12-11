@@ -13,15 +13,19 @@ public struct MLXLLMProvider: LLMProvider {
     /// The most tokens a reply may spend reasoning; nil keeps
     /// `MLXChatActor.reasoningBudget`.
     public let reasoningBudget: Int?
+    /// Whose question it is, for a server: see `MLXChatActor.chat`.
+    public let cacheOwner: String?
 
     public init(
         modelID: String,
         reasoningEffort: MLXChatActor.ReasoningEffort = .auto,
-        reasoningBudget: Int? = nil
+        reasoningBudget: Int? = nil,
+        cacheOwner: String? = nil
     ) {
         self.modelID = modelID
         self.reasoningEffort = reasoningEffort
         self.reasoningBudget = reasoningBudget
+        self.cacheOwner = cacheOwner
     }
 
     public func availability() async -> ProviderAvailability {
@@ -49,7 +53,7 @@ public struct MLXLLMProvider: LLMProvider {
                 do {
                     for try await event in await actor.chat(
                         messages: messages, tools: tools, reasoningEffort: reasoningEffort,
-                        reasoningBudget: reasoningBudget
+                        reasoningBudget: reasoningBudget, cacheOwner: cacheOwner
                     ) {
                         if Task.isCancelled { break }
                         continuation.yield(event)
