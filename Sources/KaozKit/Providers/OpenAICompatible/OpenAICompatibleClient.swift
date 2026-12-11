@@ -256,7 +256,7 @@ public struct OpenAICompatibleClient: Sendable {
                     for (field, value) in extraHeaders {
                         request.setValue(value, forHTTPHeaderField: field)
                     }
-                    request.timeoutInterval = 60
+                    request.timeoutInterval = Self.waitBeforeFirstByte(for: messages)
                     request.httpBody = try Self.buildBody(
                         model: model, messages: messages, tools: tools, reasoningEffort: reasoningEffort,
                         reasoningAsBlocks: reasoningAsBlocks, echoesReasoning: echoesReasoning,
@@ -814,6 +814,14 @@ public struct OpenAICompatibleClient: Sendable {
     static func seconds(_ d: Duration) -> Double {
         let c = d.components
         return Double(c.seconds) + Double(c.attoseconds) * 1e-18
+    }
+
+    /// How long to wait for the server's first byte. A server meeting a
+    /// video for the first time can spend over a minute decoding and
+    /// encoding it before the first token (vLLM with Qwen 4 took 69 s for
+    /// an 8 s clip), so a conversation carrying a video waits longer.
+    static func waitBeforeFirstByte(for messages: [ChatMessage]) -> TimeInterval {
+        messages.contains { !$0.videoURLs.isEmpty } ? 300 : 60
     }
 
     static func buildBody(
