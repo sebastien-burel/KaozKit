@@ -32,6 +32,22 @@ public enum ImageContent {
         }
     }
 
+    /// vLLM's content part for a video: `{"type":"video_url","video_url":{"url":"data:…"}}`.
+    public static func openAIVideoParts(for urls: [URL]) -> [[String: Any]] {
+        urls.compactMap { url in
+            guard let data = try? Data(contentsOf: url) else { return nil }
+            let mime = switch url.pathExtension.lowercased() {
+            case "mov": "video/quicktime"
+            case "webm": "video/webm"
+            default: "video/mp4"
+            }
+            return [
+                "type": "video_url",
+                "video_url": ["url": "data:\(mime);base64,\(data.base64EncodedString())"],
+            ]
+        }
+    }
+
     /// Anthropic content block: `{"type":"image","source":{"type":"base64",…}}`.
     public static func anthropicBlocks(for urls: [URL]) -> [[String: Any]] {
         urls.compactMap { url in

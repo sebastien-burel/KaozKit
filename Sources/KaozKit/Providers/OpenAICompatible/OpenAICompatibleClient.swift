@@ -43,11 +43,15 @@ public struct OpenAICompatibleClient: Sendable {
     /// vLLM): it is kept and shown, and does not go back with the history.
     /// Elsewhere that field only tells that the model is at work.
     public let keepsReasoningField: Bool
+    /// Whether a past turn's reasoning goes back with the history. By
+    /// default, unless the `reasoning` field is kept (Munito); a server
+    /// whose model reads it again (Qwen 4 under vLLM) keeps it and sends it.
+    public let echoesReasoning: Bool
 
     public init(
         baseURL: URL, apiKey: String, session: URLSession = .shared,
         extraHeaders: [String: String] = [:], reasoningAsBlocks: Bool = false,
-        keepsReasoningField: Bool = false
+        keepsReasoningField: Bool = false, echoesReasoning: Bool? = nil
     ) {
         self.baseURL = baseURL
         self.apiKey = apiKey
@@ -55,6 +59,7 @@ public struct OpenAICompatibleClient: Sendable {
         self.extraHeaders = extraHeaders
         self.reasoningAsBlocks = reasoningAsBlocks
         self.keepsReasoningField = keepsReasoningField
+        self.echoesReasoning = echoesReasoning ?? !keepsReasoningField
     }
 
     // MARK: - Embeddings
@@ -254,7 +259,7 @@ public struct OpenAICompatibleClient: Sendable {
                     request.timeoutInterval = 60
                     request.httpBody = try Self.buildBody(
                         model: model, messages: messages, tools: tools, reasoningEffort: reasoningEffort,
-                        reasoningAsBlocks: reasoningAsBlocks, echoesReasoning: !keepsReasoningField,
+                        reasoningAsBlocks: reasoningAsBlocks, echoesReasoning: echoesReasoning,
                         temperature: temperature)
 
                     // Client-side timing for the benchmark metrics. The
@@ -867,10 +872,11 @@ public struct OpenAICompatibleClient: Sendable {
             let msg = messages[i]
             switch msg.role {
             case .user, .system:
-                if msg.role == .user, !msg.imageURLs.isEmpty {
+                if msg.role == .user, !msg.imageURLs.isEmpty || !msg.videoURLs.isEmpty {
                     // Multimodal: content becomes an array of parts (text +
-                    // image_url data URLs) for vision-capable models.
+                    // image_url, video_url data URLs) for vision-capable models.
                     var parts: [[String: Any]] = ImageContent.openAIParts(for: msg.imageURLs)
+                        + ImageContent.openAIVideoParts(for: msg.videoURLs)
                     if !msg.content.isEmpty {
                         parts.insert(["type": "text", "text": msg.content], at: 0)
                     }

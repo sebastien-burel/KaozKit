@@ -168,6 +168,10 @@ public struct ChatMessage: Hashable, Sendable {
     /// multimodal providers (MLX VLM today) consume them; text providers
     /// ignore them.
     public let imageURLs: [URL]
+    /// Local file URLs of video attachments on a `.user` message, for an
+    /// OpenAI-compatible server whose model watches them (vLLM's
+    /// `video_url`). Other providers ignore them.
+    public let videoURLs: [URL]
     public let toolCallID: String?
     public let toolName: String?
     public let toolIsError: Bool?
@@ -178,6 +182,7 @@ public struct ChatMessage: Hashable, Sendable {
         role: Role,
         content: String,
         imageURLs: [URL] = [],
+        videoURLs: [URL] = [],
         toolCallID: String? = nil,
         toolName: String? = nil,
         toolIsError: Bool? = nil,
@@ -187,6 +192,7 @@ public struct ChatMessage: Hashable, Sendable {
         self.role = role
         self.content = content
         self.imageURLs = imageURLs
+        self.videoURLs = videoURLs
         self.toolCallID = toolCallID
         self.toolName = toolName
         self.toolIsError = toolIsError

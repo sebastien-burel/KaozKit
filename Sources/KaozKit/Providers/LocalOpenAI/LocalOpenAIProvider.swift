@@ -11,10 +11,15 @@ public struct LocalOpenAIProvider: LLMProvider {
     public let baseURL: URL
     public let apiKey: String
     public let model: String
+    /// Sent as `reasoning_effort`; nil leaves the server's default.
+    public let reasoningEffort: String?
 
     private let client: OpenAICompatibleClient
 
-    public init(baseURL: URL, apiKey: String, model: String, session: URLSession = .shared) {
+    public init(
+        baseURL: URL, apiKey: String, model: String, reasoningEffort: String? = nil,
+        session: URLSession = .shared
+    ) {
         // Cloud providers we wrap with OpenAICompatibleClient bake the
         // `/v1` (or `/v4`) prefix into a static base URL. Local servers
         // (vLLM, LM Studio, llama.cpp) speak the standard `/v1/*`
@@ -24,7 +29,33 @@ public struct LocalOpenAIProvider: LLMProvider {
         self.baseURL = normalized
         self.apiKey = apiKey
         self.model = model
-        self.client = OpenAICompatibleClient(baseURL: normalized, apiKey: apiKey, session: session)
+        self.reasoningEffort = reasoningEffort
+        // vLLM streams the reasoning as `reasoning`: shown, and sent back
+        // like the `reasoning_content` of llama.cpp or LM Studio.
+        self.client = OpenAICompatibleClient(
+            baseURL: normalized, apiKey: apiKey, session: session,
+            keepsReasoningField: true, echoesReasoning: true)
+    }
+
+    /// What a server's `/v1/models` does not say of an open model, and the
+    /// app needs to know: the efforts its reasoning takes, and whether it
+    /// sees images and videos. Known by its family in the id, whatever the
+    /// server or the quantisation (`Qwen/Qwen4-35B-A3B-FP8`).
+    public struct KnownModel: Equatable, Sendable {
+        public let reasoning: OpenAICompatibleModelsResponse.Reasoning?
+        public let seesImages: Bool
+        public let seesVideos: Bool
+
+        public static func of(_ model: String) -> KnownModel? {
+            let id = model.lowercased()
+            if id.contains("qwen4") {
+                // `medium` and `max` are refused; `none` is `enable_thinking: false`.
+                return KnownModel(
+                    reasoning: .init(values: ["none", "low", "high", "xhigh"], defaultValue: "high"),
+                    seesImages: true, seesVideos: true)
+            }
+            return nil
+        }
     }
 
     /// Adds `/v1` when the path doesn't already end in `/v<digits>`.
@@ -63,6 +94,8 @@ public struct LocalOpenAIProvider: LLMProvider {
     public func chat(
         messages: [ChatMessage], tools: [ToolSpec], temperature: Double?
     ) -> AsyncThrowingStream<StreamEvent, Error> {
-        client.chat(model: model, messages: messages, tools: tools, temperature: temperature)
+        client.chat(
+            model: model, messages: messages, tools: tools, reasoningEffort: reasoningEffort,
+            temperature: temperature)
     }
 }
