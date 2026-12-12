@@ -109,6 +109,9 @@ public struct OpenAICompatibleChunk: Decodable {
 public struct OpenAICompatibleModelsResponse: Decodable {
     public struct Model: Decodable, Identifiable, Hashable {
         public let id: String
+        /// The model's name as a person reads it, when the server gives one
+        /// (a TyKaoz server does, with where the model runs).
+        public let name: String?
         /// How far the model can be asked to reason, when the server says so
         /// (TyKaoz Cloud does). Absent everywhere else.
         public let reasoning: Reasoning?
@@ -129,7 +132,7 @@ public struct OpenAICompatibleModelsResponse: Decodable {
         /// What the model can do, when the server says so (Mistral does).
         public let capabilities: Capabilities?
 
-        enum CodingKeys: String, CodingKey { case id, reasoning, kind, dimensions, pricing, tier, capabilities }
+        enum CodingKeys: String, CodingKey { case id, name, reasoning, kind, dimensions, pricing, tier, capabilities }
 
         /// Only `id` is required. The rest is what some servers add, under
         /// names others may use for something else: a field that does not
@@ -137,6 +140,7 @@ public struct OpenAICompatibleModelsResponse: Decodable {
         public init(from decoder: Decoder) throws {
             let c = try decoder.container(keyedBy: CodingKeys.self)
             id = try c.decode(String.self, forKey: .id)
+            name = try? c.decodeIfPresent(String.self, forKey: .name)
             reasoning = try? c.decodeIfPresent(Reasoning.self, forKey: .reasoning)
             kind = try? c.decodeIfPresent(String.self, forKey: .kind)
             dimensions = try? c.decodeIfPresent(Dimensions.self, forKey: .dimensions)
