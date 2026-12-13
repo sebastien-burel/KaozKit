@@ -212,7 +212,8 @@ public struct OpenAICompatibleClient: Sendable {
         messages: [ChatMessage],
         tools: [ToolSpec],
         reasoningEffort: String? = nil,
-        temperature: Double? = nil
+        temperature: Double? = nil,
+        maxTokens: Int? = nil
     ) -> AsyncThrowingStream<StreamEvent, Error> {
         AsyncThrowingStream { continuation in
             let task = Task {
@@ -260,7 +261,7 @@ public struct OpenAICompatibleClient: Sendable {
                     request.httpBody = try Self.buildBody(
                         model: model, messages: messages, tools: tools, reasoningEffort: reasoningEffort,
                         reasoningAsBlocks: reasoningAsBlocks, echoesReasoning: echoesReasoning,
-                        temperature: temperature)
+                        temperature: temperature, maxTokens: maxTokens)
 
                     // Client-side timing for the benchmark metrics. The
                     // server reports token counts but no durations, so we
@@ -831,7 +832,8 @@ public struct OpenAICompatibleClient: Sendable {
         reasoningEffort: String? = nil,
         reasoningAsBlocks: Bool = false,
         echoesReasoning: Bool = true,
-        temperature: Double? = nil
+        temperature: Double? = nil,
+        maxTokens: Int? = nil
     ) throws -> Data {
         var dict: [String: Any] = [
             "model": model,
@@ -848,6 +850,9 @@ public struct OpenAICompatibleClient: Sendable {
         }
         if let temperature {
             dict["temperature"] = temperature
+        }
+        if let maxTokens {
+            dict["max_tokens"] = maxTokens
         }
         if !tools.isEmpty {
             dict["tools"] = try tools.map { spec -> [String: Any] in

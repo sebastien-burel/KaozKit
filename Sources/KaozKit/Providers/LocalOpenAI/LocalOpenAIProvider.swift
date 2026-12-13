@@ -13,11 +13,20 @@ public struct LocalOpenAIProvider: LLMProvider {
     public let model: String
     /// Sent as `reasoning_effort`; nil leaves the server's default.
     public let reasoningEffort: String?
+    /// Sent as `max_tokens`; nil leaves the server's default.
+    public let maxTokens: Int?
+
+    /// Caps one answer, reasoning included. Some servers (basalt) set no
+    /// default limit, and a model stuck repeating a tool call would then
+    /// fill the whole context (150,000 tokens seen) before stopping. Far
+    /// above a normal turn, even at `xhigh`.
+    public static let defaultMaxTokens = 32_768
 
     private let client: OpenAICompatibleClient
 
     public init(
         baseURL: URL, apiKey: String, model: String, reasoningEffort: String? = nil,
+        maxTokens: Int? = LocalOpenAIProvider.defaultMaxTokens,
         session: URLSession = .shared
     ) {
         // Cloud providers we wrap with OpenAICompatibleClient bake the
@@ -30,6 +39,7 @@ public struct LocalOpenAIProvider: LLMProvider {
         self.apiKey = apiKey
         self.model = model
         self.reasoningEffort = reasoningEffort
+        self.maxTokens = maxTokens
         // vLLM streams the reasoning as `reasoning`: shown, and sent back
         // like the `reasoning_content` of llama.cpp or LM Studio.
         self.client = OpenAICompatibleClient(
@@ -96,6 +106,6 @@ public struct LocalOpenAIProvider: LLMProvider {
     ) -> AsyncThrowingStream<StreamEvent, Error> {
         client.chat(
             model: model, messages: messages, tools: tools, reasoningEffort: reasoningEffort,
-            temperature: temperature)
+            temperature: temperature, maxTokens: maxTokens)
     }
 }
