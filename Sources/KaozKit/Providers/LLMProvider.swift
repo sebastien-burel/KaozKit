@@ -23,6 +23,37 @@ public protocol LLMProvider: Sendable {
         tools: [ToolSpec],
         temperature: Double?
     ) -> AsyncThrowingStream<StreamEvent, Error>
+
+    /// The same round, with the sampling of one task: each value nil leaves
+    /// the provider's own. How a value travels — the reasoning effort as a
+    /// top-level field or as a chat-template argument — is the provider's
+    /// business. One that knows none of them but the temperature answers
+    /// as `chat(messages:tools:temperature:)`.
+    func chat(
+        messages: [ChatMessage],
+        tools: [ToolSpec],
+        sampling: SamplingOptions
+    ) -> AsyncThrowingStream<StreamEvent, Error>
+}
+
+/// The sampling of one request, set per task by the caller.
+public struct SamplingOptions: Sendable, Equatable {
+    public var temperature: Double?
+    public var topP: Double?
+    public var presencePenalty: Double?
+    /// The cap of one answer, reasoning included.
+    public var maxTokens: Int?
+    /// `none`, `low`, `high`… as the model takes them.
+    public var reasoningEffort: String?
+
+    public init(temperature: Double? = nil, topP: Double? = nil, presencePenalty: Double? = nil,
+                maxTokens: Int? = nil, reasoningEffort: String? = nil) {
+        self.temperature = temperature
+        self.topP = topP
+        self.presencePenalty = presencePenalty
+        self.maxTokens = maxTokens
+        self.reasoningEffort = reasoningEffort
+    }
 }
 
 extension LLMProvider {
@@ -32,6 +63,14 @@ extension LLMProvider {
         temperature: Double?
     ) -> AsyncThrowingStream<StreamEvent, Error> {
         chat(messages: messages, tools: tools)
+    }
+
+    public func chat(
+        messages: [ChatMessage],
+        tools: [ToolSpec],
+        sampling: SamplingOptions
+    ) -> AsyncThrowingStream<StreamEvent, Error> {
+        chat(messages: messages, tools: tools, temperature: sampling.temperature)
     }
 }
 

@@ -15,6 +15,8 @@ public struct LocalOpenAIProvider: LLMProvider {
     public let reasoningEffort: String?
     /// Sent as `max_tokens`; nil leaves the server's default.
     public let maxTokens: Int?
+    /// Where this server reads the reasoning effort.
+    public let reasoningEffortField: OpenAICompatibleClient.ReasoningEffortField
 
     /// Caps one answer, reasoning included. Some servers (basalt) set no
     /// default limit, and a model stuck repeating a tool call would then
@@ -27,6 +29,7 @@ public struct LocalOpenAIProvider: LLMProvider {
     public init(
         baseURL: URL, apiKey: String, model: String, reasoningEffort: String? = nil,
         maxTokens: Int? = LocalOpenAIProvider.defaultMaxTokens,
+        reasoningEffortField: OpenAICompatibleClient.ReasoningEffortField = .topLevel,
         session: URLSession = .shared
     ) {
         // Cloud providers we wrap with OpenAICompatibleClient bake the
@@ -40,6 +43,7 @@ public struct LocalOpenAIProvider: LLMProvider {
         self.model = model
         self.reasoningEffort = reasoningEffort
         self.maxTokens = maxTokens
+        self.reasoningEffortField = reasoningEffortField
         // vLLM streams the reasoning as `reasoning`: shown, and sent back
         // like the `reasoning_content` of llama.cpp or LM Studio.
         self.client = OpenAICompatibleClient(
@@ -118,6 +122,20 @@ public struct LocalOpenAIProvider: LLMProvider {
     ) -> AsyncThrowingStream<StreamEvent, Error> {
         client.chat(
             model: model, messages: messages, tools: tools, reasoningEffort: reasoningEffort,
-            temperature: temperature, maxTokens: maxTokens)
+            temperature: temperature, maxTokens: maxTokens, reasoningEffortField: reasoningEffortField)
+    }
+
+    /// A task's sampling over the provider's own: `max_tokens` is always
+    /// sent, the task's cap or the provider's, never the server's default.
+    public func chat(
+        messages: [ChatMessage], tools: [ToolSpec], sampling: SamplingOptions
+    ) -> AsyncThrowingStream<StreamEvent, Error> {
+        client.chat(
+            model: model, messages: messages, tools: tools,
+            reasoningEffort: sampling.reasoningEffort ?? reasoningEffort,
+            temperature: sampling.temperature,
+            maxTokens: sampling.maxTokens ?? maxTokens ?? Self.defaultMaxTokens,
+            topP: sampling.topP, presencePenalty: sampling.presencePenalty,
+            reasoningEffortField: reasoningEffortField)
     }
 }

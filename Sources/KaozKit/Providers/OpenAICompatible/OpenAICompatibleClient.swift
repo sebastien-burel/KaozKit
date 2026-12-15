@@ -213,7 +213,10 @@ public struct OpenAICompatibleClient: Sendable {
         tools: [ToolSpec],
         reasoningEffort: String? = nil,
         temperature: Double? = nil,
-        maxTokens: Int? = nil
+        maxTokens: Int? = nil,
+        topP: Double? = nil,
+        presencePenalty: Double? = nil,
+        reasoningEffortField: ReasoningEffortField = .topLevel
     ) -> AsyncThrowingStream<StreamEvent, Error> {
         AsyncThrowingStream { continuation in
             let task = Task {
@@ -261,7 +264,8 @@ public struct OpenAICompatibleClient: Sendable {
                     request.httpBody = try Self.buildBody(
                         model: model, messages: messages, tools: tools, reasoningEffort: reasoningEffort,
                         reasoningAsBlocks: reasoningAsBlocks, echoesReasoning: echoesReasoning,
-                        temperature: temperature, maxTokens: maxTokens)
+                        temperature: temperature, maxTokens: maxTokens, topP: topP,
+                        presencePenalty: presencePenalty, reasoningEffortField: reasoningEffortField)
 
                     // Client-side timing for the benchmark metrics. The
                     // server reports token counts but no durations, so we
@@ -808,6 +812,14 @@ public struct OpenAICompatibleClient: Sendable {
 
     // MARK: - Request body
 
+    /// Where a server reads the reasoning effort: the request's own
+    /// `reasoning_effort` (OpenAI, Basalt), or an argument of the model's
+    /// chat template, `chat_template_kwargs.reasoning_effort` (vLLM).
+    public enum ReasoningEffortField: String, Sendable {
+        case topLevel
+        case chatTemplateKwargs
+    }
+
     /// Builds the request body as a dictionary so we can splice each tool's
     /// raw JSON Schema in as a proper JSON object (Codable can't embed
     /// arbitrary JSON without gymnastics).
@@ -833,7 +845,10 @@ public struct OpenAICompatibleClient: Sendable {
         reasoningAsBlocks: Bool = false,
         echoesReasoning: Bool = true,
         temperature: Double? = nil,
-        maxTokens: Int? = nil
+        maxTokens: Int? = nil,
+        topP: Double? = nil,
+        presencePenalty: Double? = nil,
+        reasoningEffortField: ReasoningEffortField = .topLevel
     ) throws -> Data {
         var dict: [String: Any] = [
             "model": model,
@@ -846,10 +861,19 @@ public struct OpenAICompatibleClient: Sendable {
                 messages, reasoningAsBlocks: reasoningAsBlocks, echoesReasoning: echoesReasoning)
         ]
         if let reasoningEffort {
-            dict["reasoning_effort"] = reasoningEffort
+            switch reasoningEffortField {
+            case .topLevel: dict["reasoning_effort"] = reasoningEffort
+            case .chatTemplateKwargs: dict["chat_template_kwargs"] = ["reasoning_effort": reasoningEffort]
+            }
         }
         if let temperature {
             dict["temperature"] = temperature
+        }
+        if let topP {
+            dict["top_p"] = topP
+        }
+        if let presencePenalty {
+            dict["presence_penalty"] = presencePenalty
         }
         if let maxTokens {
             dict["max_tokens"] = maxTokens
