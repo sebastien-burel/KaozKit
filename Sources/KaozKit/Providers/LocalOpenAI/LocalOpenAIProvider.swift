@@ -66,6 +66,18 @@ public struct LocalOpenAIProvider: LLMProvider {
             }
             return nil
         }
+
+        /// What the server declares first (Basalt does: the efforts it
+        /// takes, `image` and `video` among the inputs), then the family.
+        public static func of(_ model: String, reasoning: OpenAICompatibleModelsResponse.Reasoning?,
+                              inputs: [String]?) -> KnownModel? {
+            let family = of(model)
+            guard reasoning != nil || inputs != nil else { return family }
+            return KnownModel(
+                reasoning: reasoning ?? family?.reasoning,
+                seesImages: inputs.map { $0.contains("image") } ?? family?.seesImages ?? false,
+                seesVideos: inputs.map { $0.contains("video") } ?? family?.seesVideos ?? false)
+        }
     }
 
     /// Adds `/v1` when the path doesn't already end in `/v<digits>`.

@@ -131,8 +131,11 @@ public struct OpenAICompatibleModelsResponse: Decodable {
         public let tier: Int?
         /// What the model can do, when the server says so (Mistral does).
         public let capabilities: Capabilities?
+        /// What the model takes in (`text`, `image`, `video`), when the
+        /// server says so (Basalt does).
+        public let inputModalities: [String]?
 
-        enum CodingKeys: String, CodingKey { case id, name, reasoning, kind, dimensions, pricing, tier, capabilities }
+        enum CodingKeys: String, CodingKey { case id, name, reasoning, kind, dimensions, pricing, tier, capabilities, architecture }
 
         /// Only `id` is required. The rest is what some servers add, under
         /// names others may use for something else: a field that does not
@@ -147,6 +150,7 @@ public struct OpenAICompatibleModelsResponse: Decodable {
             pricing = try? c.decodeIfPresent(Pricing.self, forKey: .pricing)
             tier = try? c.decodeIfPresent(Int.self, forKey: .tier)
             capabilities = try? c.decodeIfPresent(Capabilities.self, forKey: .capabilities)
+            inputModalities = (try? c.decodeIfPresent(Architecture.self, forKey: .architecture))?.inputModalities
         }
     }
 
@@ -199,7 +203,42 @@ public struct OpenAICompatibleModelsResponse: Decodable {
             self.defaultValue = defaultValue
         }
 
-        enum CodingKeys: String, CodingKey { case values, defaultValue = "default" }
+        enum CodingKeys: String, CodingKey { case values, defaultValue = "default", supportedEfforts = "supported_efforts" }
+
+        /// The efforts from the lightest, as a menu lists them.
+        static let ladder = ["none", "auto", "minimal", "low", "medium", "high", "xhigh", "max"]
+
+        /// TyKaoz Cloud's `{values, default}`, or Basalt's
+        /// `{supported_efforts}`, in any order and without a default: the
+        /// efforts are put in order, and the default is `high`, which a
+        /// thinking model applies when asked nothing.
+        public init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: CodingKeys.self)
+            if let values = try c.decodeIfPresent([String].self, forKey: .values) {
+                self.values = values
+                defaultValue = try c.decode(String.self, forKey: .defaultValue)
+                return
+            }
+            let efforts = try c.decode([String].self, forKey: .supportedEfforts)
+            guard !efforts.isEmpty else {
+                throw DecodingError.dataCorruptedError(forKey: .supportedEfforts, in: c, debugDescription: "aucun effort")
+            }
+            values = efforts.sorted { (Self.ladder.firstIndex(of: $0) ?? .max) < (Self.ladder.firstIndex(of: $1) ?? .max) }
+            defaultValue = try c.decodeIfPresent(String.self, forKey: .defaultValue)
+                ?? (values.contains("high") ? "high" : values[values.count / 2])
+        }
+
+        public func encode(to encoder: Encoder) throws {
+            var c = encoder.container(keyedBy: CodingKeys.self)
+            try c.encode(values, forKey: .values)
+            try c.encode(defaultValue, forKey: .defaultValue)
+        }
+    }
+
+    /// What a model takes in, when the server says so (Basalt does).
+    struct Architecture: Decodable {
+        let inputModalities: [String]?
+        enum CodingKeys: String, CodingKey { case inputModalities = "input_modalities" }
     }
     public let data: [Model]
 }
