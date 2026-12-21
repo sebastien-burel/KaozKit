@@ -76,29 +76,51 @@ public actor MLXPageReader {
     private let idleTimeout: Duration = .seconds(120)
     private var lastUsedAt: Date = .distantPast
     private var idleUnloadTask: Task<Void, Never>?
-    /// The page being read, if any: done once its reading has returned.
+    /// The page being read, or the model being loaded, if any: done once
+    /// that has returned.
     private var pageInFlight: Task<Void, Never>?
 
     private init(modelID: String) {
         self.modelID = modelID
         self.downloader = #hubDownloader()
-        self.tokenizerLoader = #huggingFaceTokenizerLoader()
+        self.tokenizerLoader = ReaderTokenizerLoader()
+    }
+
+    /// `#huggingFaceTokenizerLoader()`, but a tokenizer class swift-transformers
+    /// does not list is read as the BPE tokenizer instead of refused.
+    /// LightOnOCR-3 names `Qwen3_5Tokenizer`, which swift-transformers 1.4
+    /// maps to that tokenizer and 1.3 does not know.
+    private struct ReaderTokenizerLoader: TokenizerLoader {
+        func load(from directory: URL) async throws -> any MLXLMCommon.Tokenizer {
+            let upstream = try await AutoTokenizer.from(modelFolder: directory, strict: false)
+            return #adaptHuggingFaceTokenizer(upstream)
+        }
     }
 
     // MARK: - Public
 
+    /// Loads the model without reading a page, downloading it first when it
+    /// is not on disk. The settings call it as the model is chosen, so that
+    /// an architecture this build cannot run shows then, not at the first
+    /// document. Unloaded once idle, as after a page.
+    public func load() async throws {
+        let turn = await takeTurn()
+        defer { turn.finish() }
+        try Task.checkCancellation()
+        idleUnloadTask?.cancel()
+        idleUnloadTask = nil
+        defer {
+            lastUsedAt = Date()
+            scheduleIdleUnload()
+        }
+        _ = try await loadIfNeeded()
+    }
+
     /// Reads one page. The first page of a session loads the model, and
     /// downloads it first when it is not on disk.
     public func read(_ page: CGImage) async throws -> PageReading {
-        // One page at a time, in the order asked, as `MLXChatActor` runs its
-        // turns: two at once would load the model twice and hold twice the
-        // memory the catalogue announces. Taken and replaced without a
-        // suspension in between.
-        let previous = pageInFlight
-        let (released, release) = AsyncStream<Void>.makeStream()
-        pageInFlight = Task { for await _ in released {} }
-        defer { release.finish() }
-        await previous?.value
+        let turn = await takeTurn()
+        defer { turn.finish() }
         try Task.checkCancellation()
 
         idleUnloadTask?.cancel()
@@ -214,6 +236,19 @@ public actor MLXPageReader {
     }
 
     // MARK: - Internals
+
+    /// Waits for the page before this one, and holds the model until the
+    /// returned turn is finished. One page at a time, in the order asked, as
+    /// `MLXChatActor` runs its turns: two at once would load the model twice
+    /// and hold twice the memory the catalogue announces. The turn is taken
+    /// and replaced without a suspension in between.
+    private func takeTurn() async -> AsyncStream<Void>.Continuation {
+        let previous = pageInFlight
+        let (released, release) = AsyncStream<Void>.makeStream()
+        pageInFlight = Task { for await _ in released {} }
+        await previous?.value
+        return release
+    }
 
     /// A generation under way: what it writes, and the task that runs it.
     private struct Run: Sendable {
