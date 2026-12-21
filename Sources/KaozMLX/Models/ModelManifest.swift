@@ -52,6 +52,10 @@ public struct CatalogModel: Decodable, Identifiable, Hashable {
     public enum Category: String, Decodable {
         case embedding
         case chat
+        /// Reads a page image into text, through `MLXPageReader`. A build
+        /// that predates it drops these entries, so they never reach its
+        /// chat models.
+        case ocr
     }
 
     public let id: String                  // HuggingFace slug, e.g. "TyKaoz/bge-m3-6bit"

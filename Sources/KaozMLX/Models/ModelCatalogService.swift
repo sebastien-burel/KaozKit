@@ -44,6 +44,9 @@ public final class ModelCatalogService {
     /// `models.json`).
     public var chats: [CatalogModel] { models.filter { $0.category == .chat } }
 
+    /// Models that read a page image into text (`ocr`), in manifest order.
+    public var readers: [CatalogModel] { models.filter { $0.category == .ocr } }
+
     /// Look up a catalog entry by its HuggingFace slug.
     public func entry(forID id: String) -> CatalogModel? { models.first { $0.id == id } }
 
