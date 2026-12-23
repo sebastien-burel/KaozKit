@@ -117,8 +117,10 @@ public actor MLXPageReader {
     }
 
     /// Reads one page. The first page of a session loads the model, and
-    /// downloads it first when it is not on disk.
-    public func read(_ page: CGImage) async throws -> PageReading {
+    /// downloads it first when it is not on disk. `seed` picks the draw: the
+    /// same seed reads the same page the same way, and a page that looped
+    /// may read to the end from another.
+    public func read(_ page: CGImage, seed: UInt64 = 0) async throws -> PageReading {
         let turn = await takeTurn()
         defer { turn.finish() }
         try Task.checkCancellation()
@@ -140,11 +142,10 @@ public actor MLXPageReader {
             processing: processing,
             additionalContext: ["enable_thinking": false])
         let prepared = try await container.prepare(input: input)
-        // The card's sampling, from a fixed seed: the same page reads the
-        // same way twice, and the memory knows a document it already has
-        // by its text.
+        // The card's sampling, from the seed given: a reading can be played
+        // again as it was, on the bench or for a customer's report.
         let parameters = GenerateParameters(
-            maxTokens: Self.maxTokens, temperature: 0.2, topP: 0.9, seed: 0)
+            maxTokens: Self.maxTokens, temperature: 0.2, topP: 0.9, seed: seed)
         // `ModelContainer.generate` drops the task that runs the model; it is
         // kept here so that a reading stopped early can wait for the model to
         // leave the GPU. A process that ended first died on a Metal assertion.
