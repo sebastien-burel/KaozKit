@@ -71,7 +71,10 @@ let package = Package(
         // and version, or SPM sees two identities.
         .package(url: "https://github.com/ml-explore/mlx-swift-lm", exact: "3.33.0"),
         .package(url: "https://github.com/huggingface/swift-huggingface", from: "0.9.0"),
-        .package(url: "https://github.com/huggingface/swift-transformers", from: "1.3.3"),
+        // 1.4 at least: it reads LightOnOCR-3's `Qwen3_5Tokenizer`, which
+        // the page reader loads, and decodes Gemma 4 and Muse without
+        // dropping the space French puts before ? and !.
+        .package(url: "https://github.com/huggingface/swift-transformers", from: "1.4.0"),
     ],
     targets: [
         // C layer: the XS engine + the bridge shim.

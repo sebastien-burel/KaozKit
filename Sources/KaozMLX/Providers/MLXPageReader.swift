@@ -83,18 +83,7 @@ public actor MLXPageReader {
     private init(modelID: String) {
         self.modelID = modelID
         self.downloader = #hubDownloader()
-        self.tokenizerLoader = ReaderTokenizerLoader()
-    }
-
-    /// `#huggingFaceTokenizerLoader()`, but a tokenizer class swift-transformers
-    /// does not list is read as the BPE tokenizer instead of refused.
-    /// LightOnOCR-3 names `Qwen3_5Tokenizer`, which swift-transformers 1.4
-    /// maps to that tokenizer and 1.3 does not know.
-    private struct ReaderTokenizerLoader: TokenizerLoader {
-        func load(from directory: URL) async throws -> any MLXLMCommon.Tokenizer {
-            let upstream = try await AutoTokenizer.from(modelFolder: directory, strict: false)
-            return #adaptHuggingFaceTokenizer(upstream)
-        }
+        self.tokenizerLoader = #huggingFaceTokenizerLoader()
     }
 
     // MARK: - Public
