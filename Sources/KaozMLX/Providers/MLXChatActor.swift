@@ -49,6 +49,11 @@ public actor MLXChatActor {
     private var templateReadsReasoningEffort = false
     private var templateUsesXHigh = false
     private var templateReadsEnableThinking = false
+    /// Whether the loaded model is a Gemma 4, by the architecture its
+    /// `config.json` declares, read once at load. A fine-tune keeps the
+    /// architecture but not the name: judged by its name, MedGemma 2
+    /// (`medgemma-2-…`) wrote its tool calls as text.
+    private var isGemma4 = false
     private let downloader: any Downloader
     private let tokenizerLoader: any TokenizerLoader
 
@@ -190,8 +195,7 @@ public actor MLXChatActor {
                     // is just prose to it), and it rejects an assistant
                     // message without `content`.
                     let isApertus = modelID.localizedCaseInsensitiveContains("apertus")
-                    let isGemma4 = modelID.localizedCaseInsensitiveContains("gemma-4")
-                        || modelID.localizedCaseInsensitiveContains("gemma4")
+                    let isGemma4 = self.isGemma4
                     // Templates that show a tool result only after a structured
                     // call: Gemma 4's, the Onyx models' (Muse Glimmer), and
                     // Mistral's ([TOOL_CALLS]…[ARGS], then [TOOL_RESULTS]).
@@ -823,6 +827,7 @@ public actor MLXChatActor {
         templateReadsReasoningEffort = template.contains("reasoning_effort")
         templateUsesXHigh = template.contains("xhigh")
         templateReadsEnableThinking = template.contains("enable_thinking")
+        isGemma4 = Self.declaresGemma4(in: snapshot)
 
         // Route on the catalog flag: VLM entries go through
         // VLMModelFactory (which knows about vision towers +
@@ -978,6 +983,19 @@ public actor MLXChatActor {
               let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
         else { return false }
         return obj["vision_config"] != nil
+    }
+
+    /// True when the downloaded `config.json` declares a Gemma 4
+    /// architecture: `gemma4`, or one of its variants (`gemma4_text`,
+    /// `gemma4_unified`). Absent or unreadable config ⇒ false; the
+    /// factory could not load such a model anyway.
+    private static func declaresGemma4(in dir: URL) -> Bool {
+        let url = dir.appendingPathComponent("config.json")
+        guard let data = try? Data(contentsOf: url),
+              let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let type = obj["model_type"] as? String
+        else { return false }
+        return type.hasPrefix("gemma4")
     }
 
     // MARK: - Mapping
@@ -1758,6 +1776,11 @@ public actor MLXChatActor {
     /// without depending on MLX types in the test target.
     static public func mappedImageCountsForTests(_ messages: [ChatMessage]) -> [Int] {
         mapMessages(messages).map(\.images.count)
+    }
+
+    /// Test-only: whether the model in `dir` is read as a Gemma 4.
+    static public func declaresGemma4ForTests(in dir: URL) -> Bool {
+        declaresGemma4(in: dir)
     }
 
     static public func mapToolForTests(_ spec: KaozKit.ToolSpec, forGemma4: Bool) -> [String: any Sendable]? {
