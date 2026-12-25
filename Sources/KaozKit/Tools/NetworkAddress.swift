@@ -33,6 +33,12 @@ public enum NetworkAddress {
         return true
     }
 
+    /// Whether `host` is this Mac's own loopback, by one of its three usual
+    /// names and nothing else: a name is not resolved, a range not matched.
+    public static func isLoopback(_ host: String) -> Bool {
+        ["127.0.0.1", "::1", "localhost"].contains(host.lowercased())
+    }
+
     /// Every address `host` resolves to, as text.
     public static func addresses(of host: String) -> [String] {
         let name = host.trimmingCharacters(in: CharacterSet(charactersIn: "[]"))

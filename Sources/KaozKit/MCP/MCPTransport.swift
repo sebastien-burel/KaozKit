@@ -51,12 +51,29 @@ public struct StreamableHTTPTransport: MCPTransport {
 
     /// No cookies, no cache shared with the rest of the app.
     public static let defaultSession = URLSession(configuration: .ephemeral)
+    /// For this Mac's loopback, no proxy either: it would read the token.
+    static let loopbackSession: URLSession = {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.connectionProxyDictionary = [:]
+        return URLSession(configuration: configuration)
+    }()
 
-    public init(url: URL, session: URLSession = StreamableHTTPTransport.defaultSession, timeout: TimeInterval = 60,
+    /// Whether a connector may be reached at `url`: over HTTPS, or in clear
+    /// when it is a program of this Mac, at its loopback.
+    public static func accepts(_ url: URL) -> Bool {
+        guard let host = url.host() else { return false }
+        return switch url.scheme?.lowercased() {
+        case "https": true
+        case "http":  NetworkAddress.isLoopback(host)
+        default:      false
+        }
+    }
+
+    public init(url: URL, session: URLSession? = nil, timeout: TimeInterval = 60,
                 maxBytes: Int = 8_000_000, maxDuration: Duration = .seconds(180),
                 authorization: @escaping @Sendable () async -> String? = { nil }) {
         self.url = url
-        self.session = session
+        self.session = session ?? (NetworkAddress.isLoopback(url.host() ?? "") ? Self.loopbackSession : Self.defaultSession)
         self.timeout = timeout
         self.maxBytes = maxBytes
         self.maxDuration = maxDuration
@@ -64,8 +81,8 @@ public struct StreamableHTTPTransport: MCPTransport {
     }
 
     public func send(_ request: MCPRequest) async throws -> MCPReply {
-        // A connector is reached over HTTPS, whatever was stored.
-        guard url.scheme?.lowercased() == "https" else { throw MCPError.malformed("adresse non HTTPS") }
+        // Checked here too, whatever was stored.
+        guard Self.accepts(url) else { throw MCPError.malformed("adresse non HTTPS") }
         var http = URLRequest(url: url)
         http.httpMethod = "POST"
         http.timeoutInterval = timeout
